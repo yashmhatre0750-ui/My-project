@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Grocery Store Management — Reports</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <style>
+    :root{
+      --brand:#2c7a7b; --brand-dark:#285e61; --card:#ffffff;
+      --muted:#6b7280; --danger:#e53e3e;
+    }
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;background:#f4f6f9;color:#111;}
+    header{background:var(--brand);color:#fff;padding:18px 16px;text-align:center}
+    nav{display:flex;gap:12px;justify-content:center;background:var(--brand-dark);padding:10px}
+    nav a{color:#fff;text-decoration:none;font-weight:600}
+    .wrap{max-width:1100px;margin:20px auto;padding:0 16px}
+    .grid{display:grid;gap:18px}
+    .grid.cols-2{grid-template-columns:2fr 1fr}
+    .card{background:var(--card);padding:16px;border-radius:10px;box-shadow:0 6px 14px rgba(12,13,14,0.06)}
+    h2{color:var(--brand);margin:0 0 12px 0}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border:1px solid #e6e9ef;text-align:center;font-size:14px}
+    input,select,button{font-size:14px;padding:8px;border-radius:6px;border:1px solid #d1d5db}
+    .btn{background:var(--brand);color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer}
+    .btn.secondary{background:#6b7280}
+    .btn.warn{background:var(--danger)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .total{font-weight:700;color:var(--danger);font-size:16px}
+    .small{font-size:13px;color:var(--muted)}
+    @media(max-width:900px){ .grid.cols-2{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Grocery Store Management</h1>
+    <div class="small">Add products, bill customers, and export daily reports (CSV / PDF)</div>
+  </header>
+
+  <nav>
+    <a href="#products">Products</a>
+    <a href="#billing">Billing</a>
+    <a href="#report">Reports</a>
+  </nav>
+
+  <main class="wrap">
+    <div class="grid cols-2">
+      <!-- Product List + Add Product -->
+      <div class="card" id="products">
+        <h2>Products</h2>
+        <table id="productTable">
+          <thead>
+            <tr><th>Product</th><th>Price (₹)</th><th>Qty</th><th>Action</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <hr style="margin:12px 0">
+
+        <h3 class="small">Add / Seed Product</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="productName" placeholder="Name (eg. Rice)" />
+          <input id="productPrice" type="number" placeholder="Price (₹)" />
+          <input id="productQty" type="number" placeholder="Quantity" />
+          <button class="btn" onclick="addProduct()">Add Product</button>
+        </div>
+        <div style="margin-top:10px" class="small">Tip: click "Add to Bill" to record a sale (it will use the Billing Date chosen).</div>
+      </div>
+
+      <!-- Billing -->
+      <div class="card" id="billing">
+        <h2>Billing</h2>
+
+        <label class="small">Billing date:</label>
+        <input type="date" id="billingDate" />
+
+        <div style="margin-top:10px">
+          <label class="small">Choose product</label><br>
+          <select id="productSelect"></select>
+        </div>
+
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <input id="saleQty" type="number" placeholder="Quantity" value="1" min="1"/>
+          <button class="btn" onclick="addSaleFromSelect()">Add to Bill</button>
+        </div>
+
+        <h3 style="margin-top:12px">Current Bill (unsaved)</h3>
+        <table id="billTable">
+          <thead><tr><th>Item</th><th>Qty</th><th>Price (₹)</th><th>Line Total</th><th>Action</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="total">Total: ₹<span id="billTotal">0</span></p>
+        <div style="display:flex;gap:8px">
+          <button class="btn" onclick="finalizeBill()">Finalize & Save Bill</button>
+          <button class="btn secondary" onclick="clearCurrentBill()">Clear Bill</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Report area -->
+    <div class="card" id="report" style="margin-top:18px">
+      <h2>Daily Report</h2>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <label class="small">Select day:</label>
+        <input type="date" id="reportDate" />
+        <button class="btn" onclick="renderReport()">Show Report</button>
+        <button class="btn" onclick="exportCSV()">Export CSV</button>
+        <button class="btn" onclick="exportPDF()">Export PDF</button>
+        <button class="btn warn" onclick="clearAllData()">Clear All Data</button>
+      </div>
+
+      <div id="reportArea">
+        <p class="small">Choose a date and click "Show Report".</p>
+      </div>
+    </div>
+  </main>
+
+  <footer style="text-align:center;padding:16px;margin-top:22px;background:#fff">
+    <small>&copy; 2025 Grocery Store Management — Designed with care</small>
+  </footer>
+
+  <script>
+    /*******************************
+     * Storage keys & state
+     *******************************/
+    const STORAGE_PRODUCTS = 'grocery_products_v1';
+    const STORAGE_SALES = 'grocery_sales_v1';
+
+    let products = []; // {id,name,price,qty}
+    let sales = [];    // {id, date (yyyy-mm-dd), productId, name, qty, price, lineTotal}
+    let currentBill = []; // unsaved items before finalize
+
+    // init: set default dates to today
+    document.getElementById('billingDate').value = today();
+    document.getElementById('reportDate').value = today();
+
+    /*******************************
+     * Helpers
+     *******************************/
+    function today(){
+      const d = new Date();
+      return d.toISOString().slice(0,10);
+    }
+
+    function uid(prefix='id'){
+      return prefix + '_' + Math.random().toString(36).slice(2,9);
+    }
+
+    function saveProducts(){
+      localStorage.setItem(STORAGE_PRODUCTS, JSON.stringify(products));
+    }
+    function saveSales(){
+      localStorage.setItem(STORAGE_SALES, JSON.stringify(sales));
+    }
+
+    function loadState(){
+      const p = localStorage.getItem(STORAGE_PRODUCTS);
+      const s = localStorage.getItem(STORAGE_SALES);
+      products = p ? JSON.parse(p) : seedProducts();
+      sales = s ? JSON.parse(s) : [];
+      renderProductTable();
+      populateProductSelect();
+    }
+
+    function seedProducts(){
+      // friendly seed data for demo
+      const list = [
+        {id:uid('p'),name:'Rice',price:50,qty:20},
+        {id:uid('p'),name:'Wheat',price:40,qty:15},
+        {id:uid('p'),name:'Oil (1L)',price:120,qty:10}
+      ];
+      localStorage.setItem(STORAGE_PRODUCTS, JSON.stringify(list));
+      return list;
+    }
+
+    /*******************************
+     * Products UI
+     *******************************/
+    function renderProductTable(){
+      const tbody = document.querySelector('#productTable tbody');
+      tbody.innerHTML = '';
+      for(const p of products){
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${escapeHtml(p.name)}</td>
+          <td>${p.price}</td>
+          <td>${p.qty}</td>
+          <td><button class="btn" onclick="addToBillDirect('${p.id}',1)">Add to Bill</button></td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function populateProductSelect(){
+      const sel = document.getElementById('productSelect');
+      sel.innerHTML = '';
+      for(const p of products){
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `${p.name} — ₹${p.price}`;
+        sel.appendChild(opt);
+      }
+    }
+
+    function addProduct(){
+      const name = document.getElementById('productName').value.trim();
+      const price = Number(document.getElementById('productPrice').value);
+      const qty = Number(document.getElementById('productQty').value);
+      if(!name || !price || !qty){ alert('Please fill name, price and qty'); return; }
+      const newP = {id:uid('p'),name,price,qty};
+      products.push(newP);
+      saveProducts();
+      renderProductTable();
+      populateProductSelect();
+      document.getElementById('productName').value='';
+      document.getElementById('productPrice').value='';
+      document.getElementById('productQty').value='';
+    }
+
+    /*******************************
+     * Billing (unsaved until finalize)
+     *******************************/
+    function addToBillDirect(productId, qty=1){
+      // add from product table; uses billingDate
+      const p = products.find(x=>x.id===productId);
+      if(!p){ alert('Product not found'); return; }
+      addLineToCurrentBill(p, qty);
+    }
+
+    function addSaleFromSelect(){
+      const pid = document.getElementById('productSelect').value;
+      const qty = Number(document.getElementById('saleQty').value) || 1;
+      addToBillDirect(pid, qty);
+    }
+
+    function addLineToCurrentBill(product, qty){
+      // reduce product qty (simulate stock decrease)
+      if(product.qty < qty){ if(!confirm('Not enough stock. Continue anyway?')) return; }
+      const line = {
+        id: uid('line'),
+        productId: product.id,
+        name: product.name,
+        qty: qty,
+        price: product.price,
+        lineTotal: product.price * qty
+      };
+      currentBill.push(line);
+      product.qty = Math.max(0, product.qty - qty);
+      saveProducts();
+      renderProductTable();
+      renderCurrentBill();
+    }
+
+    function renderCurrentBill(){
+      const tbody = document.querySelector('#billTable tbody');
+      tbody.innerHTML = '';
+      let total = 0;
+      for(const line of currentBill){
+        total += line.lineTotal;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${escapeHtml(line.name)}</td>
+                        <td>${line.qty}</td>
+                        <td>${line.price}</td>
+                        <td>${line.lineTotal}</td>
+                        <td><button class="btn secondary" onclick="removeLine('${line.id}')">Remove</button></td>`;
+        tbody.appendChild(tr);
+      }
+      document.getElementById('billTotal').innerText = total;
+    }
+
+    function removeLine(lineId){
+      // when removing, restore product qty
+      const idx = currentBill.findIndex(x=>x.id===lineId);
+      if(idx === -1) return;
+      const line = currentBill[idx];
+      const prod = products.find(p=>p.id === line.productId);
+      if(prod) prod.qty += line.qty;
+      currentBill.splice(idx,1);
+      saveProducts();
+      renderProductTable();
+      renderCurrentBill();
+    }
+
+    function clearCurrentBill(){
+      // restore qtys
+      for(const line of currentBill){
+        const prod = products.find(p=>p.id===line.productId);
+        if(prod) prod.qty += line.qty;
+      }
+      currentBill = [];
+      saveProducts();
+      renderProductTable();
+      renderCurrentBill();
+    }
+
+    function finalizeBill(){
+      if(currentBill.length === 0){ alert('No items in the bill'); return; }
+      const bDate = document.getElementById('billingDate').value || today();
+      // push each line into sales array with date
+      for(const line of currentBill){
+        const sale = {
+          id: uid('s'),
+          date: bDate,
+          productId: line.productId,
+          name: line.name,
+          qty: line.qty,
+          price: line.price,
+          lineTotal: line.lineTotal
+        };
+        sales.push(sale);
+      }
+      saveSales();
+      currentBill = [];
+      renderCurrentBill();
+      alert('Bill saved for ' + bDate);
+    }
+
+    /*******************************
+     * Reports / Export
+     *******************************/
+    function renderReport(){
+      const rDate = document.getElementById('reportDate').value || today();
+      const filtered = sales.filter(s => s.date === rDate);
+      const area = document.getElementById('reportArea');
+      if(filtered.length === 0){
+        area.innerHTML = `<p class="small">No sales recorded for <strong>${rDate}</strong>.</p>`;
+        return;
+      }
+
+      // aggregate per product and build HTML
+      const rows = {};
+      let total = 0;
+      for(const s of filtered){
+        if(!rows[s.productId]) rows[s.productId] = {name:s.name, qty:0, amount:0};
+        rows[s.productId].qty += s.qty;
+        rows[s.productId].amount += s.lineTotal;
+        total += s.lineTotal;
+      }
+
+      let html = `<p class="small">Report for <strong>${rDate}</strong> — <strong>Total: ₹${total}</strong></p>`;
+      html += `<table><thead><tr><th>Product</th><th>Qty</th><th>Amount (₹)</th></tr></thead><tbody>`;
+      for(const k of Object.keys(rows)){
+        html += `<tr><td>${escapeHtml(rows[k].name)}</td><td>${rows[k].qty}</td><td>${rows[k].amount}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+      // show raw entries too
+      html += `<h4 style="margin-top:12px">Raw entries</h4>`;
+      html += `<table><thead><tr><th>Time</th><th>Product</th><th>Qty</th><th>Price</th><th>Line Total</th></tr></thead><tbody>`;
+      for(const s of filtered){
+        html += `<tr><td>${s.date}</td><td>${escapeHtml(s.name)}</td><td>${s.qty}</td><td>${s.price}</td><td>${s.lineTotal}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+      area.innerHTML = html;
+    }
+
+    function exportCSV(){
+      const rDate = document.getElementById('reportDate').value || today();
+      const filtered = sales.filter(s => s.date === rDate);
+      if(filtered.length === 0){ alert('No data for selected date'); return; }
+      const csvRows = [];
+      // header
+      csvRows.push(['Date','Product','Qty','Price','LineTotal'].join(','));
+      for(const s of filtered){
+        // escape commas etc
+        const row = [s.date, `"${s.name.replace(/"/g,'""')}"`, s.qty, s.price, s.lineTotal];
+        csvRows.push(row.join(','));
+      }
+      const csvContent = csvRows.join('\n');
+      const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `grocery_report_${rDate}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportPDF(){
+      // We'll open a new window with a printable report (user can Save as PDF)
+      const rDate = document.getElementById('reportDate').value || today();
+      const filtered = sales.filter(s => s.date === rDate);
+      if(filtered.length === 0){ alert('No data for selected date'); return; }
+
+      // build printable HTML
+      const title = `Grocery Report - ${rDate}`;
+      let html = `<html><head><title>${title}</title>
+        <style>
+          body{font-family:Arial,Helvetica,sans-serif;padding:20px}
+          h1{color:${'#2c7a7b'}}
+          table{width:100%;border-collapse:collapse;margin-top:12px}
+          th,td{padding:8px;border:1px solid #ccc;text-align:left}
+        </style>
+        </head><body>`;
+      html += `<h1>${title}</h1>`;
+      let total = 0;
+      html += `<table><thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Line Total</th></tr></thead><tbody>`;
+      for(const s of filtered){
+        html += `<tr><td>${escapeHtml(s.name)}</td><td>${s.qty}</td><td>${s.price}</td><td>${s.lineTotal}</td></tr>`;
+        total += s.lineTotal;
+      }
+      html += `</tbody></table>`;
+      html += `<h3 style="margin-top:12px">Total: ₹${total}</h3>`;
+      html += `<p class="small">Generated: ${new Date().toLocaleString()}</p>`;
+      html += `<script>window.onload = function(){window.print();};<\/script>`;
+      html += `</body></html>`;
+
+      const win = window.open('', '_blank', 'width=900,height=700');
+      win.document.write(html);
+      win.document.close();
+      // printing is triggered by script inside the new window
+    }
+
+    /*******************************
+     * Clear all data
+     *******************************/
+    function clearAllData(){
+      if(!confirm('Clear ALL stored data? This will delete products and sales permanently. Continue?')) return;
+      localStorage.removeItem(STORAGE_PRODUCTS);
+      localStorage.removeItem(STORAGE_SALES);
+      products = [];
+      sales = [];
+      currentBill = [];
+      // re-seed products so UI is usable
+      products = seedProducts();
+      saveSales();
+      renderProductTable();
+      populateProductSelect();
+      renderCurrentBill();
+      document.getElementById('reportArea').innerHTML = `<p class="small">All data cleared. Fresh seed products restored.</p>`;
+    }
+
+    /*******************************
+     * Utilities & init
+     *******************************/
+    function escapeHtml(str){
+      if(!str) return '';
+      return String(str).replace(/[&<>"']/g, function(m){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+      });
+    }
+
+    // load state when page opens
+    loadState();
+
+    // expose some functions for inline buttons
+    window.addToBillDirect = addToBillDirect;
+    window.addProduct = addProduct;
+    window.addSaleFromSelect = addSaleFromSelect;
+    window.finalizeBill = finalizeBill;
+    window.clearCurrentBill = clearCurrentBill;
+    window.renderReport = renderReport;
+    window.exportCSV = exportCSV;
+    window.exportPDF = exportPDF;
+    window.clearAllData = clearAllData;
+    window.removeLine = removeLine;
+  </script>
+</body>
+</html>
